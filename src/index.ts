@@ -34,14 +34,53 @@ import {
   type WebhookReceiverOptions,
 } from '@exponentialcms/client';
 
-/** What the helpers read of Fresh's context (FreshContext of Fresh 2). */
+/**
+ * What the helpers read of Fresh's context: the request, the state object and `next()`. Fresh 2's `FreshContext`
+ * has these and more, so a real context fits; the type is structural and Fresh is not imported.
+ *
+ * @example
+ * ```ts
+ * import { exponentialMiddleware, type FreshContextLike } from '@exponentialcms/deno-fresh';
+ *
+ * // a context of your own, in a test or another framework with the same shape
+ * const ctx: FreshContextLike<Record<string, unknown>> = {
+ *   req: new Request('https://www.example.com/news'),
+ *   state: {},
+ *   next: async () => new Response('<h1>News</h1>', { headers: { 'Cache-Control': 'public, s-maxage=300' } }),
+ * };
+ * const response = await exponentialMiddleware({ client })(ctx);
+ * ```
+ */
 export interface FreshContextLike<State = Record<string, unknown>> {
   req: Request;
   state: State;
   next(): Promise<Response>;
 }
 
-/** What the middleware puts on ctx.state (under `exponential` by default). */
+/**
+ * What the middleware puts on `ctx.state` (under `exponential`, or `stateKey`): `query()`, which returns the data of
+ * an answer and notes its purge tags for the response; `cacheTags`, the tags noted so far; and `preview`, whether the
+ * request carries the preview cookie (the response will then be private). Give your app's state this type.
+ *
+ * @example
+ * ```ts
+ * import { createDefine } from 'fresh';
+ * import type { ExponentialState } from '@exponentialcms/deno-fresh';
+ *
+ * export interface State {
+ *   exponential: ExponentialState;
+ * }
+ * export const define = createDefine<State>();
+ *
+ * export const handler = define.handlers({
+ *   async GET(ctx) {
+ *     const data = await ctx.state.exponential.query<{ node: { name: string } | null }>('{ node(urlAlias: "news") { name } }');
+ *     console.log([...ctx.state.exponential.cacheTags], ctx.state.exponential.preview);
+ *     return new Response(data.node?.name ?? 'Not found');
+ *   },
+ * });
+ * ```
+ */
 export interface ExponentialState {
   /**
    * Runs a query: the data, with its purge tags noted for the response. With the preview cookie and a
@@ -58,6 +97,24 @@ export interface ExponentialState {
   readonly preview: boolean;
 }
 
+/**
+ * The options of {@link exponentialMiddleware}. Only `client` is required. See docs/configuration.md for each
+ * option with its default.
+ *
+ * @example
+ * ```ts
+ * import type { ExponentialMiddlewareOptions } from '@exponentialcms/deno-fresh';
+ *
+ * const options: ExponentialMiddlewareOptions = {
+ *   client,                                  // anonymous for pages a CDN caches
+ *   cdn: 'cloudflare',                       // Cache-Tag
+ *   prefix: 'blog-',                         // several sites in one CDN zone
+ *   previewCookie: 'exp_preview',            // the same name as previewHandler's cookieName
+ *   stateKey: 'exponential',                 // ctx.state.exponential
+ *   overflowCacheControl: 'public, max-age=60',
+ * };
+ * ```
+ */
 export interface ExponentialMiddlewareOptions {
   /** The client of the site (anonymous for pages a CDN caches). */
   client: Pick<ExponentialClient, 'execute'>;
@@ -94,14 +151,23 @@ function withHeaders(response: Response, change: (headers: Headers) => void): Re
 }
 
 /**
- * The middleware: puts `query` (and the collected `cacheTags`, `preview`) on ctx.state, runs the route with
- * ctx.next(), then writes the purge tags of every answer on the response by the rules of applyCacheTags: joined with
- * tags the route set, none on a private response, a response that sets a cookie (made private) or a non-2xx
- * response, and no-store when they do not fit into one header. A request with the preview cookie gets a private
- * response (makePrivate): private, no-store, no tag header, no CDN cache header, Vary: Cookie.
+ * The middleware: puts `query` (and the collected `cacheTags`, `preview`) on `ctx.state`, runs the route with
+ * `ctx.next()`, then writes the purge tags of every answer on the response by the rules of `applyCacheTags` of the
+ * client: joined with tags the route set, none on a private response, a response that sets a cookie is made private,
+ * a non-2xx response is not tagged, and `no-store` (or `overflowCacheControl`) when the tags do not fit one header. A
+ * request with the preview cookie gets a private response (`makePrivate`): `private, no-store`, no tag header, no CDN
+ * cache header, `Vary: Cookie`. An immutable response (a fetch answer passed through) is copied with the new headers.
  *
- *   // routes/_middleware.ts
- *   export default define.middleware(exponentialMiddleware({ client, cdn: 'cloudflare' }));
+ * @param options - See {@link ExponentialMiddlewareOptions}.
+ * @throws TypeError at once (not on the first request) when `prefix` holds characters other than letters, digits, `_ . -`.
+ *
+ * @example
+ * ```ts
+ * // routes/_middleware.ts
+ * import { exponentialMiddleware } from '@exponentialcms/deno-fresh';
+ *
+ * export default define.middleware(exponentialMiddleware({ client, cdn: 'cloudflare' }));
+ * ```
  */
 export function exponentialMiddleware(options: ExponentialMiddlewareOptions): (ctx: FreshContextLike<object>) => Promise<Response> {
   const cdn = options.cdn ?? 'exponential';
@@ -142,26 +208,60 @@ export function exponentialMiddleware(options: ExponentialMiddlewareOptions): (c
   };
 }
 
-/** The default limit of a webhook body: 1 MB. */
+/**
+ * The default limit of a webhook body in bytes: 1 048 576 (1 MiB). A larger body is answered 413.
+ *
+ * @example
+ * ```ts
+ * import { DEFAULT_BODY_LIMIT, webhookHandler } from '@exponentialcms/deno-fresh';
+ *
+ * // allow twice the default for events of packages that carry more data
+ * const handlers = webhookHandler({
+ *   secret: Deno.env.get('EXPONENTIAL_WEBHOOK_SECRET') ?? 'set-me',
+ *   invalidate: (tags) => cdn.purgeTags(tags),
+ *   limitBytes: 2 * DEFAULT_BODY_LIMIT,
+ * });
+ * ```
+ */
 export const DEFAULT_BODY_LIMIT = 1_048_576;
 
 function plain(status: number, text: string, extra: Record<string, string> = {}): Response {
   return new Response(text, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...extra } });
 }
 
-/** A handler function of Fresh: (ctx) => Response. */
+/**
+ * A handler function in the shape Fresh calls it: `(ctx) => Promise<Response>`, reading only `ctx.req`. The
+ * handler helpers return objects of these (`{ POST }`, `{ GET }`) for `define.handlers()`.
+ *
+ * @example
+ * ```ts
+ * import { previewHandler, type FreshHandlerLike } from '@exponentialcms/deno-fresh';
+ *
+ * const GET: FreshHandlerLike = previewHandler({ client }).GET;
+ * const response = await GET({ req: new Request('https://www.example.com/api/preview?token=exp1.abc&to=/news') });
+ * ```
+ */
 export type FreshHandlerLike = (ctx: { req: Request }) => Promise<Response>;
 
 /**
- * The handlers of the webhook route ({ POST }): reads the body raw (at most `limitBytes`, 1 MB by default, checked
- * when the handler is built; 413 beyond), checks the signature over those bytes and hands the cache tags of the event
- * to `invalidate`; 204 once done, 401 for a forged or stale event.
+ * The handlers of the webhook route (`{ POST }`): reads the body raw (at most `limitBytes`, 1 MiB by default; 413
+ * beyond), checks the signature over those bytes and the timestamp (401), drops a repeated delivery (200), hands the
+ * cache tags of the event to `invalidate` and answers 204. A non-POST request is answered 405, and a request whose body
+ * another middleware already read is answered 500. Every other option is the client's `WebhookReceiverOptions`.
  *
- *   // routes/api/revalidate.ts
- *   export const handler = define.handlers(webhookHandler({
- *     secret: Deno.env.get('EXPONENTIAL_WEBHOOK_SECRET')!,
- *     invalidate: (tags) => cdn.purgeTags(tags),
- *   }));
+ * @param options - `secret`, `invalidate` and the other options of `createWebhookReceiver`, plus `limitBytes`.
+ * @throws TypeError when `limitBytes` is not a positive integer, or the secret is empty (when the handler is built).
+ *
+ * @example
+ * ```ts
+ * // routes/api/revalidate.ts
+ * import { webhookHandler } from '@exponentialcms/deno-fresh';
+ *
+ * export const handler = define.handlers(webhookHandler({
+ *   secret: Deno.env.get('EXPONENTIAL_WEBHOOK_SECRET') ?? 'set-me',
+ *   invalidate: (tags) => cdn.purgeTags(tags),
+ * }));
+ * ```
  */
 export function webhookHandler(options: WebhookReceiverOptions & { limitBytes?: number }): { POST: FreshHandlerLike } {
   const limit = options.limitBytes ?? DEFAULT_BODY_LIMIT;
@@ -185,11 +285,19 @@ export function webhookHandler(options: WebhookReceiverOptions & { limitBytes?: 
 
 
 /**
- * The handlers of the preview route ({ GET }): /api/preview?token=<preview token>&to=/path. It checks the token with
- * the site, keeps it in an HttpOnly cookie and redirects to a path of this site only.
+ * The handlers of the preview route (`{ GET }`): `/api/preview?token=<preview token>&to=/path`. It checks the token
+ * with the site, keeps it in an HttpOnly cookie and redirects (307) to a path of this site only: the client's
+ * `createPreviewHandler` in the shape of `define.handlers()`.
  *
- *   // routes/api/preview.ts
- *   export const handler = define.handlers(previewHandler({ client }));
+ * @param options - The client's `PreviewHandlerOptions`: `client`, `maxAgeSeconds`, `cookieName`, `secure`, `path`.
+ *
+ * @example
+ * ```ts
+ * // routes/api/preview.ts
+ * import { previewHandler } from '@exponentialcms/deno-fresh';
+ *
+ * export const handler = define.handlers(previewHandler({ client }));
+ * ```
  */
 export function previewHandler(options: PreviewHandlerOptions): { GET: FreshHandlerLike } {
   const handle = createPreviewHandler(options);
@@ -197,10 +305,18 @@ export function previewHandler(options: PreviewHandlerOptions): { GET: FreshHand
 }
 
 /**
- * The handlers of the route that ends a preview ({ GET }): drops the cookie and redirects to a path of this site.
+ * The handlers of the route that ends a preview (`{ GET }`): drops the cookie and redirects (307) to `?to=`, a path
+ * of this site only.
  *
- *   // routes/api/preview/exit.ts
- *   export const handler = define.handlers(previewExitHandler());
+ * @param options - `cookieName` and `path`, as given to {@link previewHandler}.
+ *
+ * @example
+ * ```ts
+ * // routes/api/preview/exit.ts
+ * import { previewExitHandler } from '@exponentialcms/deno-fresh';
+ *
+ * export const handler = define.handlers(previewExitHandler());
+ * ```
  */
 export function previewExitHandler(options: { cookieName?: string; path?: string } = {}): { GET: FreshHandlerLike } {
   const handle = createPreviewExitHandler(options);

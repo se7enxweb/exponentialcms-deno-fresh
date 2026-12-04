@@ -75,6 +75,52 @@ The page gets `Cache-Tag: ez-all,c312,l868`. With the preview cookie, `query` re
 with the token as a variable) and the response gets `Cache-Control: private, no-store`, no tags, no CDN cache header
 and `Vary: Cookie`.
 
+## Features
+
+- **`query()` on `ctx.state`** for every route below the middleware, typed with `gql` documents.
+- **Purge tags on every response**: the tags of all answers a page used, in the header of your CDN (Cloudflare,
+  Fastly, Netlify, Akamai, or the server's own), with a prefix for shared zones.
+- **Safe caching rules**: never on previews, private responses, cookie-setting responses or errors; no-store when the
+  tags overflow.
+- **Draft previews**: entry and exit routes, `previewDocument` in pages, always private.
+- **The webhook route**: raw body with a size limit, signature check, duplicate drop, your purge.
+- **No Fresh dependency**: structural types; tested on Node with a stand-in router.
+
+## Compatibility
+
+| | Supported | Tested in CI |
+|---|---|---|
+| Fresh | 2.x | no (structural types; a stand-in router in tests) |
+| Deno, Deno Deploy | 2.x, current | no |
+| Node.js (tests, tooling) | 20, 22, 24 | yes |
+| `@exponentialcms/client` (peer) | ^1.0.0 | yes |
+| Exponential | 6.0 and later, GraphQL API on | daily live job |
+
+## Documentation
+
+Start at **[docs/README.md](docs/README.md)**: reading paths for beginners, Fresh developers, operations and
+maintainers.
+
+| | |
+|---|---|
+| [Getting started](docs/getting-started.md) | six steps to a tagged, purged, previewable Fresh site |
+| [Configuration](docs/configuration.md) | every option, with type, default and example |
+| [API reference](docs/api-reference.md) | every export, generated from the source |
+| [Middleware](docs/middleware.md), [Previews](docs/previews.md), [Webhooks](docs/webhooks.md) | deep dives |
+| [Caching](docs/caching.md), [Rendering and Deno Deploy](docs/rendering-ssr-ssg-edge.md) | how pages are cached and served |
+| [Installation](docs/installation.md), [Authentication](docs/authentication.md), [Errors](docs/errors-and-retries.md), [Languages](docs/i18n.md) | guides |
+| [Testing](docs/testing.md), [Security](docs/security.md), [Performance](docs/performance.md) | |
+| [Troubleshooting](docs/troubleshooting.md), [FAQ](docs/faq.md), [Glossary](docs/glossary.md), [Exponential background](docs/exponential-background.md) | help |
+| [Upgrading](docs/upgrading.md), [Maintainers](docs/maintainers.md) | policy and development |
+| [Examples](examples/README.md) | 7 runnable programs |
+
+## Development
+
+```bash
+npm ci
+npm run lint && npm run typecheck && npm test && npm run build && npm run docs:check && npm run examples
+```
+
 ## API
 
 | Export | What it does |

@@ -1,5 +1,10 @@
 # Guide: Exponential with Fresh 2 on Deno
 
+**What this is.** The whole package on one page: setup, the middleware, queries, previews and revalidation, with
+links to the deep dives. **When to use it.** A quick tour, or a reminder of how the pieces fit.
+
+Quick example: see [getting-started.md](getting-started.md) for the same in six steps.
+
 ## Setup
 
 Add both packages to the import map of `deno.json` (`npm:` specifiers), and give the state of your app the type of
@@ -29,6 +34,8 @@ Pages that a CDN caches should be rendered with an anonymous client.
 
 ```ts
 // routes/_middleware.ts
+import { exponentialMiddleware } from '@exponentialcms/deno-fresh';
+
 export default define.middleware(exponentialMiddleware({ client, cdn: 'cloudflare' }));
 ```
 
@@ -53,7 +60,15 @@ tags reach the pages that used them.
 ## Queries
 
 ```ts
-const data = await ctx.state.exponential.query(PAGE, { alias: ctx.params.path }, { previewDocument: PREVIEW });
+const PAGE = 'query Page($alias: String!) { node(urlAlias: $alias) { name } }';
+const PREVIEW = 'query Draft($alias: String!, $token: String!) { preview(token: $token) { name } }';
+
+export const handler = define.handlers({
+  async GET(ctx) {
+    const data = await ctx.state.exponential.query(PAGE, { alias: ctx.params['path'] ?? '' }, { previewDocument: PREVIEW });
+    return Response.json(data);
+  },
+});
 ```
 
 `query` returns the data of the answer and notes its purge tags. Several queries in one request join their tags.
@@ -75,7 +90,12 @@ Values go to the API as GraphQL variables only.
 In the admin of Exponential, add a webhook end point with `Payload=event` pointing to `/api/revalidate`.
 
 ```ts
-export const handler = define.handlers(webhookHandler({ secret: Deno.env.get('EXPONENTIAL_WEBHOOK_SECRET')!, invalidate }));
+import { webhookHandler } from '@exponentialcms/deno-fresh';
+
+export const handler = define.handlers(webhookHandler({
+  secret: Deno.env.get('EXPONENTIAL_WEBHOOK_SECRET') ?? 'set-me',
+  invalidate: (tags) => cdn.purgeTags(tags),
+}));
 ```
 
 The handler reads the body raw (1 MB by default, `limitBytes`; 413 beyond), checks signature and timestamp (401),
