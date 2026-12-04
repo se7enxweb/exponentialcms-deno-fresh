@@ -1,6 +1,6 @@
 # @exponentialcms/deno-fresh
 
-[![CI](https://github.com/se7enxweb/exponentialcms-deno-fresh/actions/workflows/ci.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-deno-fresh/actions/workflows/ci.yml) [![Live integration](https://github.com/se7enxweb/exponentialcms-deno-fresh/actions/workflows/live.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-deno-fresh/actions/workflows/live.yml) [![License: GPL-2.0-or-later OR LGPL-2.1-or-later OR MIT](https://img.shields.io/badge/license-GPL--2.0--or--later%20OR%20LGPL--2.1--or--later%20OR%20MIT-blue)](LICENSE)
+[![CI](https://github.com/se7enxweb/exponentialcms-deno-fresh/actions/workflows/ci.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-deno-fresh/actions/workflows/ci.yml) [![Live integration](https://github.com/se7enxweb/exponentialcms-deno-fresh/actions/workflows/live.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-deno-fresh/actions/workflows/live.yml) [![License: GPL-2.0-or-later OR LGPL-2.1-or-later OR MIT](https://img.shields.io/badge/license-GPL--2.0--or--later%20OR%20LGPL--2.1--or--later%20OR%20MIT-blue)](LICENSE) ![npm: not published yet](https://img.shields.io/badge/npm-not%20published%20yet-lightgrey)
 
 [Exponential CMS](https://github.com/se7enxweb/exponential) integration for **Fresh 2** on Deno: a middleware that
 puts a `query` function on `ctx.state` and tags every response with the purge tags of the answers it used, the webhook
@@ -9,6 +9,8 @@ handler that drops cached pages on content changes, and the draft preview handle
 that Deno imports with `npm:` specifiers. The types are structural, so Fresh is not a dependency.
 
 > Status: 1.0.0, not published yet. Peer: `@exponentialcms/client` ^1.0.0.
+
+> New here? The [5-minute Hello World](https://github.com/se7enxweb/create-exponentialcms/blob/main/docs/getting-started.md) runs Exponential 6 in a container and puts a typed query on a page.
 
 ## Install
 
