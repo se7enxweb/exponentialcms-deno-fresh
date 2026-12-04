@@ -70,13 +70,14 @@ export const handler = define.handlers(previewExitHandler());
 ```
 
 The page gets `Cache-Tag: ez-all,c312,l868`. With the preview cookie, `query` reads the draft (`previewDocument`
-with the token as a variable) and the response gets `Cache-Control: private, no-store` and no tags.
+with the token as a variable) and the response gets `Cache-Control: private, no-store`, no tags, no CDN cache header
+and `Vary: Cookie`.
 
 ## API
 
 | Export | What it does |
 | --- | --- |
-| `exponentialMiddleware({ client, cdn, prefix, previewCookie, stateKey, fallbackMaxAge })` | `ctx.state.exponential` = `{ query, cacheTags, preview }`; after `ctx.next()` the tag header, or `private, no-store` for a preview |
+| `exponentialMiddleware({ client, cdn, prefix, previewCookie, stateKey, overflowCacheControl })` | `ctx.state.exponential` = `{ query, cacheTags, preview }`; after `ctx.next()` the tag header, or `private, no-store` for a preview |
 | `webhookHandler(options)` | `{ POST }`: raw body (1 MB, 413 beyond), signature, `invalidate(tags)` |
 | `previewHandler({ client })` | `{ GET }`: token checked, HttpOnly cookie, redirect to a path of the site |
 | `previewExitHandler()` | `{ GET }`: drops the preview cookie |
@@ -84,12 +85,16 @@ with the token as a variable) and the response gets `Cache-Control: private, no-
 ## Security notes
 
 - **Drafts never reach a shared cache**: a request with the preview cookie gets `Cache-Control: private, no-store`,
-  no tag header and no CDN cache headers (`CDN-Cache-Control`, `Surrogate-Control` ...), whatever the route set.
+  no tag header, no CDN cache header (`CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control`, `Surrogate-Control`,
+  `Edge-Control` ...) and `Vary: Cookie`, whatever the route set. A response that sets a cookie is private too, and a
+  non-2xx response is not tagged.
 - The preview token goes to the API as a GraphQL variable, and only a well-formed token is used.
 - Every request has its own tag set on `ctx.state`, so concurrent requests never mix their tags.
 - Keep the client (and any API key) in server code; the visitor's cookies are never sent to the API.
 - The webhook body is read raw with a size limit, and the signature is checked before anything is purged.
-- Tags are never cut: too many for one header give a short max-age instead.
+- Tags are never cut: too many for one header give `no-store` (opt in to a short public max-age with
+  `overflowCacheControl`).
+- Two middlewares need different `stateKey`s; with the same key, the inner one replaces the outer one's state.
 
 See [docs/guide.md](docs/guide.md) for the longer how-to.
 

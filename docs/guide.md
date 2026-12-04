@@ -35,13 +35,18 @@ export default define.middleware(exponentialMiddleware({ client, cdn: 'cloudflar
 For each request it:
 
 1. reads the preview cookie (`exp_preview`, or `previewCookie`);
-2. puts `{ query, cacheTags, preview }` on `ctx.state.exponential` (`stateKey` changes the key);
+2. puts `{ query, cacheTags, preview }` on `ctx.state.exponential` (`stateKey` changes the key; two middlewares with
+   the same key clash, the inner one replaces the outer one's state and the outer one writes no tags, so give each
+   its own key);
 3. runs the route (`ctx.next()`);
 4. writes the tags that `query` collected on the response, in the tag header of the CDN (`cdn`: `exponential` by
    default, `cloudflare`, `fastly`, `netlify`, `akamai`), joined with tags the route set itself.
 
-A response that is private or no-store gets no tags; tags that do not fit into one header give no tag header and
-`Cache-Control: public, max-age=60` (`fallbackMaxAge`). An immutable response (a fetch answer passed through) is
+The rules are those of `applyCacheTags` of the client: a response that is private or no-store gets no tags and loses
+its CDN cache headers; a response that sets a cookie is made private; a non-2xx response (a redirect, a 404) is not
+tagged; tags that do not fit into one header give no tag header, no CDN cache header and `Cache-Control: no-store`
+(`overflowCacheControl: 'public, max-age=60'` opts in to a short public lifetime, if a minute of stale content is
+acceptable). An immutable response (a fetch answer passed through) is
 copied with the new headers. Put the middleware in the `_middleware.ts` of the routes that render content, so the
 tags reach the pages that used them.
 
@@ -61,7 +66,8 @@ Values go to the API as GraphQL variables only.
 2. `previewHandler({ client })` checks the token with the site, keeps it in an `HttpOnly; SameSite=Lax` cookie
    (10 minutes, `Secure` on https) and redirects to `/news/a`; anything that is not a path of this site goes to `/`.
 3. On the following requests `ctx.state.exponential.preview` is true, `query` runs the `previewDocument` with the
-   variables plus `token`, and the response is `private, no-store` without tags or CDN cache headers.
+   variables plus `token`, and the response is made private (`makePrivate`): `private, no-store`, no tags, no CDN
+   cache header, `Vary: Cookie`.
 4. `previewExitHandler()` drops the cookie.
 
 ## Revalidation via webhooks

@@ -18,12 +18,13 @@
  */
 
 import {
-  CacheTagOverflowError,
   PREVIEW_COOKIE,
+  applyCacheTags,
   cdnCacheTagHeaders,
   createPreviewExitHandler,
   createPreviewHandler,
   createWebhookReceiver,
+  makePrivate,
   readCookie,
   webhookResponse,
   type CdnName,
@@ -66,15 +67,19 @@ export interface ExponentialMiddlewareOptions {
   prefix?: string;
   /** The preview cookie (default exp_preview). */
   previewCookie?: string;
-  /** The key of ctx.state (default exponential). */
+  /**
+   * The key of ctx.state (default exponential). Two middlewares with the same key clash: the inner one replaces the
+   * outer one's state, so the outer one sees none of the tags. Give each its own key.
+   */
   stateKey?: string;
-  /** Seconds a page may be cached when its tags do not fit into one header (default 60). */
-  fallbackMaxAge?: number;
+  /**
+   * Cache-Control when the tags do not fit into one header (default no-store: nothing caches a page a purge cannot
+   * reach). Give e.g. 'public, max-age=60' only if a minute of stale content is acceptable.
+   */
+  overflowCacheControl?: string;
 }
 
-const PRIVATE = 'private, no-store';
 const TOKEN = /^[\w.-]{1,4096}$/;
-const SHARED_CACHE_HEADERS = ['CDN-Cache-Control', 'Surrogate-Control', 'Netlify-CDN-Cache-Control', 'Vercel-CDN-Cache-Control'];
 
 function withHeaders(response: Response, change: (headers: Headers) => void): Response {
   try {
@@ -90,9 +95,10 @@ function withHeaders(response: Response, change: (headers: Headers) => void): Re
 
 /**
  * The middleware: puts `query` (and the collected `cacheTags`, `preview`) on ctx.state, runs the route with
- * ctx.next(), then writes the purge tags of every answer on the response in the tag header of the CDN. A request with
- * the preview cookie gets `Cache-Control: private, no-store` and no tag header; a response that is private already
- * gets no tags; tags that do not fit into one header give a short max-age.
+ * ctx.next(), then writes the purge tags of every answer on the response by the rules of applyCacheTags: joined with
+ * tags the route set, none on a private response, a response that sets a cookie (made private) or a non-2xx
+ * response, and no-store when they do not fit into one header. A request with the preview cookie gets a private
+ * response (makePrivate): private, no-store, no tag header, no CDN cache header, Vary: Cookie.
  *
  *   // routes/_middleware.ts
  *   export default define.middleware(exponentialMiddleware({ client, cdn: 'cloudflare' }));
@@ -101,7 +107,6 @@ export function exponentialMiddleware(options: ExponentialMiddlewareOptions): (c
   const cdn = options.cdn ?? 'exponential';
   const prefix = options.prefix ?? '';
   const key = options.stateKey ?? 'exponential';
-  const header = Object.keys(cdnCacheTagHeaders(['ez-all'], cdn))[0] ?? 'X-Exponential-Cache-Tags';
   cdnCacheTagHeaders(['ez-all'], cdn, prefix); // a bad prefix fails here, not on the first request
   return async (ctx) => {
     const cookie = readCookie(ctx.req.headers.get('Cookie'), options.previewCookie ?? PREVIEW_COOKIE);
@@ -126,74 +131,31 @@ export function exponentialMiddleware(options: ExponentialMiddlewareOptions): (c
     (ctx.state as Record<string, unknown>)[key] = state;
     const response = await ctx.next();
     if (preview) {
-      return withHeaders(response, (h) => {
-        h.set('Cache-Control', PRIVATE);
-        h.delete(header);
-        for (const name of SHARED_CACHE_HEADERS) h.delete(name);
-      });
+      return withHeaders(response, makePrivate);
     }
-    if (tags.size === 0 || /\b(private|no-store)\b/i.test(response.headers.get('Cache-Control') ?? '')) {
+    if (tags.size === 0) {
       return response;
     }
-    const before = (response.headers.get(header) ?? '').split(/[\s,]+/).filter(Boolean);
-    let set: Record<string, string>;
-    try {
-      const added = Object.values(cdnCacheTagHeaders(tags, cdn, prefix))[0]?.split(/[\s,]+/) ?? [];
-      set = cdnCacheTagHeaders([...before, ...added], cdn);
-    } catch (error) {
-      if (!(error instanceof CacheTagOverflowError)) throw error;
-      const seconds = Math.max(0, Math.floor(options.fallbackMaxAge ?? 60));
-      return withHeaders(response, (h) => {
-        h.delete(header);
-        for (const name of SHARED_CACHE_HEADERS) h.delete(name);
-        h.set('Cache-Control', `public, max-age=${seconds}`);
-      });
-    }
-    return withHeaders(response, (h) => {
-      for (const [name, value] of Object.entries(set)) h.set(name, value);
-    });
+    const applyOptions: { cdn: CdnName; prefix: string; status: number; overflowCacheControl?: string } = { cdn, prefix, status: response.status };
+    if (options.overflowCacheControl !== undefined) applyOptions.overflowCacheControl = options.overflowCacheControl;
+    return withHeaders(response, (h) => void applyCacheTags(h, tags, applyOptions));
   };
 }
 
 /** The default limit of a webhook body: 1 MB. */
 export const DEFAULT_BODY_LIMIT = 1_048_576;
 
-async function readLimited(request: Request, limit: number): Promise<Uint8Array<ArrayBuffer> | null> {
-  const declared = Number(request.headers.get('Content-Length'));
-  if (Number.isFinite(declared) && declared > limit) return null;
-  if (!request.body) return new Uint8Array(0);
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
-}
-
-function plain(status: number, text: string): Response {
-  return new Response(text, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+function plain(status: number, text: string, extra: Record<string, string> = {}): Response {
+  return new Response(text, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...extra } });
 }
 
 /** A handler function of Fresh: (ctx) => Response. */
 export type FreshHandlerLike = (ctx: { req: Request }) => Promise<Response>;
 
 /**
- * The handlers of the webhook route ({ POST }): reads the body raw (at most 1 MB, 413 beyond), checks the signature
- * and hands the cache tags of the event to `invalidate`; 204 once done, 401 for a forged or stale event.
+ * The handlers of the webhook route ({ POST }): reads the body raw (at most `limitBytes`, 1 MB by default, checked
+ * when the handler is built; 413 beyond), checks the signature over those bytes and hands the cache tags of the event
+ * to `invalidate`; 204 once done, 401 for a forged or stale event.
  *
  *   // routes/api/revalidate.ts
  *   export const handler = define.handlers(webhookHandler({
@@ -202,25 +164,25 @@ export type FreshHandlerLike = (ctx: { req: Request }) => Promise<Response>;
  *   }));
  */
 export function webhookHandler(options: WebhookReceiverOptions & { limitBytes?: number }): { POST: FreshHandlerLike } {
-  const receive = createWebhookReceiver(options);
   const limit = options.limitBytes ?? DEFAULT_BODY_LIMIT;
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new TypeError('limitBytes is a positive integer number of bytes');
+  }
+  const receive = createWebhookReceiver({ ...options, maxBodyBytes: limit });
   return {
     async POST(ctx) {
       const request = ctx.req;
       if (request.method !== 'POST') {
-        return webhookResponse({ status: 405, reason: 'POST only' });
+        return plain(405, 'POST only', { Allow: 'POST' });
       }
       if (request.bodyUsed) {
         return plain(500, 'the request body was read before the webhook handler');
       }
-      const body = await readLimited(request, limit);
-      if (body === null) {
-        return plain(413, `the request body is larger than ${limit} bytes`);
-      }
-      return webhookResponse(await receive(new Request(request.url, { method: 'POST', headers: request.headers, body })));
+      return webhookResponse(await receive(request));
     },
   };
 }
+
 
 /**
  * The handlers of the preview route ({ GET }): /api/preview?token=<preview token>&to=/path. It checks the token with

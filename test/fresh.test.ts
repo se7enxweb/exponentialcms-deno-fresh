@@ -64,7 +64,10 @@ test('the middleware puts query on ctx.state and tags the response with every an
     return Response.redirect('https://www.example.com/b', 302);
   });
   assert.equal(immutable.status, 302);
-  assert.equal(immutable.headers.get('Cache-Tag'), 'ez-all,c2', 'a copy of an immutable response carries the tags');
+  assert.equal(immutable.headers.get('Cache-Tag'), null, 'a non-2xx response is not tagged');
+  const draftRedirect = await run(mw, { cookie: 'exp_preview=t' }, async () => Response.redirect('https://www.example.com/b', 302));
+  assert.equal(draftRedirect.status, 302);
+  assert.equal(draftRedirect.headers.get('Cache-Control'), 'private, no-store', 'a copy of an immutable response is made private');
 });
 
 test('two requests at once keep their own tags', async () => {
@@ -107,17 +110,66 @@ test('with the preview cookie: the draft with the token as a variable, private, 
   assert.equal(calls.at(-1)?.query, PAGE);
 });
 
-test('too many tags: a short max-age and no tag header; a bad prefix fails at once', async () => {
+test('too many tags: no tag header, no CDN cache header, no-store; a bad prefix fails at once', async () => {
   const { client } = siteClient();
-  const mw = exponentialMiddleware({ client, cdn: 'cloudflare', fallbackMaxAge: 10 });
+  const mw = exponentialMiddleware({ client, cdn: 'cloudflare' });
   const response = await run(mw, {}, async (s) => {
     await s.query(PAGE, { alias: 'many' });
-    return new Response('x', { headers: { 'CDN-Cache-Control': 'max-age=3600' } });
+    return new Response('x', { headers: { 'Cache-Control': 'public, max-age=600', 'CDN-Cache-Control': 'max-age=3600' } });
   });
   assert.equal(response.headers.get('Cache-Tag'), null);
-  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=10');
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
   assert.equal(response.headers.get('CDN-Cache-Control'), null);
+  const optIn = await run(exponentialMiddleware({ client, cdn: 'cloudflare', overflowCacheControl: 'public, max-age=10' }), {}, async (s) => {
+    await s.query(PAGE, { alias: 'many' });
+    return new Response('x');
+  });
+  assert.equal(optIn.headers.get('Cache-Control'), 'public, max-age=10');
   assert.throws(() => exponentialMiddleware({ client, prefix: 'bad prefix' }), TypeError);
+});
+
+test('non-2xx and cookie-setting responses are not tagged; previews drop every CDN header', async () => {
+  const { client } = siteClient();
+  const mw = exponentialMiddleware({ client, cdn: 'cloudflare' });
+  const missing = await run(mw, {}, async (s) => {
+    await s.query(PAGE, { alias: 'a' });
+    return new Response('not found', { status: 404 });
+  });
+  assert.equal(missing.headers.get('Cache-Tag'), null);
+  const cookie = await run(mw, {}, async (s) => {
+    await s.query(PAGE, { alias: 'a' });
+    return new Response('x', { headers: { 'Set-Cookie': 'cart=1', 'Cache-Control': 'public, max-age=60', 'CDN-Cache-Control': 'max-age=60' } });
+  });
+  assert.equal(cookie.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(cookie.headers.get('Cache-Tag'), null);
+  assert.equal(cookie.headers.get('CDN-Cache-Control'), null);
+  const names = ['CDN-Cache-Control', 'Cloudflare-CDN-Cache-Control', 'Vercel-CDN-Cache-Control', 'Netlify-CDN-Cache-Control', 'Surrogate-Control', 'Edge-Control', 'X-Accel-Expires'];
+  const preview = await run(mw, { cookie: 'exp_preview=t' }, async () => new Response('x', { headers: Object.fromEntries(names.map((n) => [n, '600'])) }));
+  for (const name of names) assert.equal(preview.headers.get(name), null, name);
+  assert.equal(preview.headers.get('Vary'), 'Cookie');
+});
+
+test('two middlewares with their own stateKey keep their own tags', async () => {
+  const { client } = siteClient();
+  const outer = exponentialMiddleware({ client, cdn: 'cloudflare', stateKey: 'a' });
+  const inner = exponentialMiddleware({ client, cdn: 'fastly', stateKey: 'b' });
+  const ctx: FreshContextLike<{ a?: ExponentialState; b?: ExponentialState }> = {
+    req: new Request('https://x/'),
+    state: {},
+    next: async () =>
+      inner({
+        req: ctx.req,
+        state: ctx.state,
+        next: async () => {
+          await ctx.state.a?.query(PAGE, { alias: 'a' });
+          await ctx.state.b?.query(PAGE, { alias: 'slow' });
+          return new Response('x');
+        },
+      }),
+  };
+  const response = await outer(ctx);
+  assert.equal(response.headers.get('Cache-Tag'), 'ez-all,c2');
+  assert.equal(response.headers.get('Surrogate-Key'), 'ez-all c1');
 });
 
 test('webhookHandler, previewHandler, previewExitHandler', async () => {
@@ -130,7 +182,12 @@ test('webhookHandler, previewHandler, previewExitHandler', async () => {
   assert.equal((await POST({ req: await req(body, 's') })).status, 204);
   assert.deepEqual(dropped, ['c3', 'l4']);
   assert.equal((await POST({ req: await req(body, 'x') })).status, 401);
-  assert.equal((await POST({ req: new Request('https://x/') })).status, 405);
+  const get = await POST({ req: new Request('https://x/') });
+  assert.equal(get.status, 405);
+  assert.equal(get.headers.get('Allow'), 'POST');
+  for (const bad of [Number.NaN, 0, -1]) {
+    assert.throws(() => webhookHandler({ secret: 's', invalidate: () => undefined, limitBytes: bad }), TypeError);
+  }
   assert.equal((await POST({ req: await req('x'.repeat(600), 's') })).status, 413);
   const used = await req(body, 's');
   await used.text();
