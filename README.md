@@ -1,5 +1,7 @@
 # @exponentialcms/deno-fresh
 
+[![CI](https://github.com/se7enxweb/exponentialcms-deno-fresh/actions/workflows/ci.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-deno-fresh/actions/workflows/ci.yml) [![Live integration](https://github.com/se7enxweb/exponentialcms-deno-fresh/actions/workflows/live.yml/badge.svg)](https://github.com/se7enxweb/exponentialcms-deno-fresh/actions/workflows/live.yml)
+
 [Exponential CMS](https://github.com/se7enxweb/exponential) integration for **Fresh 2** on Deno: a middleware that
 puts a `query` function on `ctx.state` and tags every response with the purge tags of the answers it used, the webhook
 handler that drops cached pages on content changes, and the draft preview handlers, all in the shape of Fresh's
