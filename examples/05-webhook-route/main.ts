@@ -21,7 +21,7 @@ const event = JSON.stringify({ data: { contentEvent: { id: 'e1', event: 'publish
 const done = await POST({ req: await delivery(event, 'd1') });
 show(done.status, purged);
 assert.equal(done.status, 204);
-assert.deepEqual(purged[0], ['c312', 'l868', 'pl556', 'l556']);
+assert.deepEqual(purged[0], ['c312', 'l868', 'pl556', 'l556', 'p556', 'dq']);
 
 assert.equal((await POST({ req: await delivery(event, 'd1') })).status, 200); // the same delivery again
 assert.equal((await POST({ req: await delivery(event, 'd2', 'another-secret') })).status, 401);

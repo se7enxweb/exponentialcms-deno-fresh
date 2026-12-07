@@ -180,7 +180,7 @@ test('webhookHandler, previewHandler, previewExitHandler', async () => {
   const req = async (b: string, secret: string) =>
     new Request('https://x/api/revalidate', { method: 'POST', body: b, headers: { 'X-Exponential-Timestamp': ts, 'X-Exponential-Signature': await signWebhook(secret, ts, b) } });
   assert.equal((await POST({ req: await req(body, 's') })).status, 204);
-  assert.deepEqual(dropped, ['c3', 'l4']);
+  assert.deepEqual(dropped, ['c3', 'l4', 'dq']);
   assert.equal((await POST({ req: await req(body, 'x') })).status, 401);
   const get = await POST({ req: new Request('https://x/') });
   assert.equal(get.status, 405);
