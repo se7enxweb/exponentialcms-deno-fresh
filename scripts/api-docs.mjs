@@ -1,4 +1,5 @@
-// Writes docs/api-reference.md from the TSDoc comments of every export of src/index.ts, with the TypeScript compiler
+// Writes docs/api-reference.md from the TSDoc comments of every export of every entry point of the package (the
+// "exports" map of package.json: `.` is src/index.ts, `./react` is src/react.ts ...), with the TypeScript compiler
 // that is already a development dependency (no generator to install).
 //
 //   node scripts/api-docs.mjs           write docs/api-reference.md
@@ -13,11 +14,20 @@ import ts from 'typescript';
 
 const root = process.cwd();
 const check = process.argv.includes('--check');
-const entry = resolve(root, 'src/index.ts');
 const out = resolve(root, 'docs/api-reference.md');
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
 
-const program = ts.createProgram([entry], {
+/** The entry points: [import specifier, source file], from the types of the "exports" map. */
+const entryPoints = [];
+for (const [key, value] of Object.entries(pkg.exports ?? { '.': pkg.types })) {
+  const types = typeof value === 'string' ? value : value?.import?.types ?? value?.types;
+  if (typeof types !== 'string' || !types.endsWith('.d.ts')) continue;
+  const src = resolve(root, types.replace(/^\.\/dist\/(esm|cjs)\//, 'src/').replace(/\.d\.ts$/, '.ts'));
+  if (!existsSync(src)) throw new Error(`the entry point ${key} has no source file ${relative(root, src)}`);
+  entryPoints.push({ specifier: key === '.' ? pkg.name : pkg.name + key.slice(1), file: src });
+}
+
+const program = ts.createProgram(entryPoints.map((e) => e.file), {
   target: ts.ScriptTarget.ES2022,
   module: ts.ModuleKind.NodeNext,
   moduleResolution: ts.ModuleResolutionKind.NodeNext,
@@ -25,12 +35,9 @@ const program = ts.createProgram([entry], {
   skipLibCheck: true,
   lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
   types: ['node'],
+  jsx: ts.JsxEmit.ReactJSX,
 });
 const checker = program.getTypeChecker();
-const source = program.getSourceFile(entry);
-if (!source) throw new Error(`cannot read ${entry}`);
-const moduleSymbol = checker.getSymbolAtLocation(source);
-if (!moduleSymbol) throw new Error('src/index.ts exports nothing');
 
 const problems = [];
 
@@ -123,28 +130,50 @@ function cell(value) {
   return value.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 }
 
-const groups = new Map();
+const groups = new Map(); // entry point -> items documented there
 const entries = [];
-for (const exported of checker.getExportsOfModule(moduleSymbol)) {
-  const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
-  const decl = symbol.declarations?.[0];
-  if (!decl) continue;
-  const name = exported.getName();
-  const file = relative(root, decl.getSourceFile().fileName);
-  const doc = text(symbol.getDocumentationComment(checker));
-  const tags = symbol.getJsDocTags(checker);
-  const examples = tags.filter((t) => t.name === 'example').map(tagText);
-  if (!doc) problems.push(`${name} (${file}): no TSDoc summary`);
-  if (examples.length === 0) problems.push(`${name} (${file}): no @example`);
-  for (const example of examples) {
-    if (!/```(ts|typescript)\b/.test(example)) problems.push(`${name} (${file}): an @example without a \`\`\`ts block`);
-    // an unquoted @word inside an example starts a new tag and cuts the example: its fence is then never closed
-    if (((example.match(/```/g) ?? []).length) % 2 !== 0) problems.push(`${name} (${file}): an @example whose code fence is not closed (an unquoted @ in it starts a new TSDoc tag)`);
+const seen = new Map(); // declaration -> the item that documents it (an entry point re-exporting it links there)
+for (const entryPoint of entryPoints) {
+  const source = program.getSourceFile(entryPoint.file);
+  const moduleSymbol = source && checker.getSymbolAtLocation(source);
+  if (!moduleSymbol) throw new Error(`${relative(root, entryPoint.file)} exports nothing`);
+  const items = [];
+  const reexports = [];
+  for (const exported of checker.getExportsOfModule(moduleSymbol)) {
+    const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
+    const decl = symbol.declarations?.[0];
+    if (!decl) continue;
+    const name = exported.getName();
+    if (seen.has(decl)) {
+      reexports.push({ name, item: seen.get(decl) });
+      continue;
+    }
+    const file = relative(root, decl.getSourceFile().fileName);
+    const doc = text(symbol.getDocumentationComment(checker));
+    const tags = symbol.getJsDocTags(checker);
+    const examples = tags.filter((t) => t.name === 'example').map(tagText);
+    if (!doc) problems.push(`${name} (${file}): no TSDoc summary`);
+    if (examples.length === 0) problems.push(`${name} (${file}): no @example`);
+    for (const example of examples) {
+      if (!/```(ts|typescript|tsx)\b/.test(example)) problems.push(`${name} (${file}): an @example without a \`\`\`ts block`);
+      // an unquoted @word inside an example starts a new tag and cuts the example: its fence is then never closed
+      if (((example.match(/```/g) ?? []).length) % 2 !== 0) problems.push(`${name} (${file}): an @example whose code fence is not closed (an unquoted @ in it starts a new TSDoc tag)`);
+    }
+    const item = { name, file, kind: kindOf(decl), decl, doc, tags, examples, specifier: entryPoint.specifier, anchor: '' };
+    seen.set(decl, item);
+    entries.push(item);
+    items.push(item);
   }
-  const item = { name, file, kind: kindOf(decl), decl, doc, tags, examples };
-  entries.push(item);
-  if (!groups.has(file)) groups.set(file, []);
-  groups.get(file).push(item);
+  groups.set(entryPoint.specifier, { items, reexports });
+}
+
+// unique anchors, the way GitHub numbers repeated headings
+const used = new Map();
+for (const item of entries) {
+  const base = anchor(item.name);
+  const n = used.get(base) ?? 0;
+  used.set(base, n + 1);
+  item.anchor = n === 0 ? base : `${base}-${n}`;
 }
 
 const lines = [];
@@ -153,12 +182,14 @@ lines.push('');
 lines.push('> Generated by `npm run docs:api` from the TSDoc comments of `src/`. Do not edit this file by hand: change the');
 lines.push('> comment in the source and run the command again. CI fails when this file and the source disagree.');
 lines.push('');
-lines.push(`Version ${pkg.version}. ${entries.length} exports. Every example below is type-checked in CI.`);
+lines.push(`Version ${pkg.version}. ${entryPoints.length} entry point${entryPoints.length === 1 ? '' : 's'}, ${entries.length} exports. Every example below is type-checked in CI.`);
 lines.push('');
 lines.push('## Index');
 lines.push('');
-for (const [file, items] of groups) {
-  lines.push(`- \`${file}\`: ${items.map((i) => `[\`${i.name}\`](#${anchor(i.name)})`).join(', ')}`);
+for (const [specifier, { items, reexports }] of groups) {
+  const own = items.map((i) => `[\`${i.name}\`](#${i.anchor})`);
+  const again = reexports.map((r) => `[\`${r.name}\`](#${r.item.anchor})`);
+  lines.push(`- \`${specifier}\`: ${own.join(', ') || 'nothing of its own'}${again.length ? `; also re-exports ${again.join(', ')}` : ''}`);
 }
 lines.push('');
 
@@ -166,8 +197,11 @@ function anchor(name) {
   return name.toLowerCase().replace(/[^a-z0-9_-]/g, '');
 }
 
-for (const [file, items] of groups) {
-  lines.push(`## \`${file}\``);
+for (const [specifier, { items }] of groups) {
+  if (items.length === 0) continue;
+  lines.push(`## \`${specifier}\``);
+  lines.push('');
+  lines.push(`\`import { ... } from '${specifier}';\``);
   lines.push('');
   for (const item of items) {
     lines.push(`### ${item.name}`);

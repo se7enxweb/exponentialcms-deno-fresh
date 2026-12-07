@@ -22,3 +22,9 @@ to npm; everything since the start of the package is listed here.
   `Vary: Cookie`; non-2xx and cookie-setting responses are not tagged; tags that do not fit give `no-store`
   (`overflowCacheControl` replaces `fallbackMaxAge`); the webhook verifies over the exact bytes and checks
   `limitBytes` when it is built; the docs say that two middlewares need their own `stateKey`.
+- Added: `@exponentialcms/deno-fresh/preact`, Preact components for Fresh routes and islands: `RichText` renders a rich text as Preact elements (no `dangerouslySetInnerHTML`, link addresses checked with `safeHref`, `links` from the GraphQL API, your own link, embed and custom components) and `ExpImage` an image alias with width, height, srcset, sizes and lazy loading. `preact` and `@exponentialcms/richtext` are optional peers; the root entry imports neither.
+- Added: runtime cases (middleware, webhook and preview routes over real HTTP) that CI runs in Node.js, Bun and workerd. Deno 2 joins once `@exponentialcms/client` is on npm (Deno resolves the peer from `package.json`, whose development pin is still a GitHub source); until then the README says Deno is not tested in CI.
+- Updated: the README follows the shared standard of the SDK: install with npm and Deno, rendering components, configuration and errors tables, a runtime table that says what CI really runs, security and related packages; the API reference covers both entry points.
+- Updated: CI runs the release gates as blocking checks.
+- Updated: the tests run against the current `@exponentialcms/client`, whose webhook tags also purge the path (`p<node>`) and search answers (`dq`), and whose default `fetch` works in Workers.
+
