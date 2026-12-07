@@ -18,7 +18,7 @@ export default define.middleware(exponentialMiddleware({ client, cdn: 'cloudflar
 | You are | Read, in this order |
 |---|---|
 | **new to Exponential or to Fresh** | [getting-started.md](getting-started.md), [exponential-background.md](exponential-background.md), [examples 01 to 03](../examples/README.md), [glossary.md](glossary.md) |
-| **a Fresh developer** wiring a site | [middleware.md](middleware.md), [caching.md](caching.md), [previews.md](previews.md), [webhooks.md](webhooks.md), [rendering-ssr-ssg-edge.md](rendering-ssr-ssg-edge.md), [testing.md](testing.md) |
+| **a Fresh developer** wiring a site | [middleware.md](middleware.md), [caching.md](caching.md), [previews.md](previews.md), [webhooks.md](webhooks.md), [rendering-components.md](rendering-components.md), [rendering-ssr-ssg-edge.md](rendering-ssr-ssg-edge.md), [testing.md](testing.md) |
 | **operations** (Deno Deploy, the CDN, the CMS) | [installation.md](installation.md), [security.md](security.md), [performance.md](performance.md), [troubleshooting.md](troubleshooting.md), [errors-and-retries.md](errors-and-retries.md) |
 | **a maintainer** of this package | [maintainers.md](maintainers.md), [api-reference.md](api-reference.md), [upgrading.md](upgrading.md) |
 
@@ -47,6 +47,7 @@ export default define.middleware(exponentialMiddleware({ client, cdn: 'cloudflar
 | [middleware.md](middleware.md) | `exponentialMiddleware` step by step, its state, several middlewares |
 | [previews.md](previews.md) | the preview flow end to end |
 | [webhooks.md](webhooks.md) | the revalidation route and purging a CDN |
+| [rendering-components.md](rendering-components.md) | `RichText` and `ExpImage` for routes and islands |
 | [guide.md](guide.md) | the whole package on one page |
 
 ### Reference

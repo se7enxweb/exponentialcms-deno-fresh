@@ -55,6 +55,8 @@ directory, `"nodeModulesDir": "auto"`). Pin commits for reproducible builds.
 | Package | Range | Why |
 |---|---|---|
 | `@exponentialcms/client` | `^1.0.0` | the client you pass in, and the helpers this package is built on (`applyCacheTags`, `makePrivate`, the webhook receiver, the preview handlers) |
+| `@exponentialcms/richtext` | `^1.0.0`, optional | only the `/preact` entry (`RichText`) imports it |
+| `preact` | 10.19 or later, optional | only the `/preact` entry imports it; every Fresh project has it |
 
 Use one copy of the client. Two copies (one in the import map, one pulled in elsewhere) work, but double the code.
 

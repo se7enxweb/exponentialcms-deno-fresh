@@ -33,6 +33,16 @@
         "default": "./dist/cjs/index.js"
       }
     },
+    "./preact": {
+      "import": {
+        "types": "./dist/esm/preact.d.ts",
+        "default": "./dist/esm/preact.js"
+      },
+      "require": {
+        "types": "./dist/cjs/preact.d.ts",
+        "default": "./dist/cjs/preact.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -62,7 +72,9 @@
     "examples": "node scripts/clean.mjs build-examples && tsc -p tsconfig.examples.json && node scripts/run-examples.mjs"
   },
   "peerDependencies": {
-    "@exponentialcms/client": "^1.0.0"
+    "@exponentialcms/client": "^1.0.0",
+    "@exponentialcms/richtext": "^1.0.0",
+    "preact": "^10.19.0 || ^11.0.0"
   },
   "publishConfig": {
     "access": "public",
@@ -70,10 +82,21 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@exponentialcms/client": "github:se7enxweb/exponentialcms-client#256ce389e90450424caa13b1e97e18ad2d838932",
+    "@exponentialcms/client": "github:se7enxweb/exponentialcms-client#378605dfd8cb63299cffa4bc430923178e505ab4",
+    "@exponentialcms/richtext": "github:se7enxweb/exponentialcms-richtext#01483a7bddd0f57a7d25faca68bd3b4a8d41efef",
     "@types/node": "20.19.43",
     "eslint": "10.16.0",
+    "preact": "10.29.8",
+    "preact-render-to-string": "6.6.5",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0"
+  },
+  "peerDependenciesMeta": {
+    "@exponentialcms/richtext": {
+      "optional": true
+    },
+    "preact": {
+      "optional": true
+    }
   }
 }
