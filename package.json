@@ -1,6 +1,6 @@
 {
   "name": "@exponentialcms/deno-fresh",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "Fresh 2 (Deno) integration for the Exponential CMS: a middleware with a query function on ctx.state that tags responses with the purge tags of every answer, the webhook handler and the draft preview handlers.",
   "keywords": [
     "exponential",
@@ -72,8 +72,8 @@
     "examples": "node scripts/clean.mjs build-examples && tsc -p tsconfig.examples.json && node scripts/run-examples.mjs"
   },
   "peerDependencies": {
-    "@exponentialcms/client": "^1.0.0",
-    "@exponentialcms/richtext": "^1.0.0",
+    "@exponentialcms/client": "^1.0.2",
+    "@exponentialcms/richtext": "^1.0.2",
     "preact": "^10.19.0 || ^11.0.0"
   },
   "publishConfig": {
@@ -82,8 +82,8 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@exponentialcms/client": "github:se7enxweb/exponentialcms-client#378605dfd8cb63299cffa4bc430923178e505ab4",
-    "@exponentialcms/richtext": "github:se7enxweb/exponentialcms-richtext#01483a7bddd0f57a7d25faca68bd3b4a8d41efef",
+    "@exponentialcms/client": "^1.0.2",
+    "@exponentialcms/richtext": "^1.0.2",
     "@types/node": "20.19.43",
     "eslint": "10.16.0",
     "preact": "10.29.8",

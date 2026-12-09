@@ -18,9 +18,6 @@ that Deno imports with `npm:` specifiers. The types are structural, so Fresh is 
 npm i @exponentialcms/deno-fresh @exponentialcms/client
 ```
 
-> Not on npm yet: until the first release, install from GitHub instead (Node.js tooling; Deno's `npm:` specifiers
-> need the registry release): `npm i github:se7enxweb/exponentialcms-deno-fresh github:se7enxweb/exponentialcms-client`.
-
 In a Deno project, `deno.json`:
 
 ```json
