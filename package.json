@@ -1,6 +1,6 @@
 {
   "name": "@exponentialcms/deno-fresh",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Fresh 2 (Deno) integration for the Exponential CMS: a middleware with a query function on ctx.state that tags responses with the purge tags of every answer, the webhook handler and the draft preview handlers.",
   "keywords": [
     "exponential",
